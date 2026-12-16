@@ -16,10 +16,57 @@
     s.addEventListener('change', function () { s.form.submit(); });
   });
 
-  // Fermer les menus d'actions quand on clique ailleurs
+  // Fermer les menus (actions, bouton +) quand on clique ailleurs ou sur Échap
   document.addEventListener('click', function (e) {
-    document.querySelectorAll('details.menu-actions[open]').forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
+    document.querySelectorAll('details.menu-actions[open], details.ajouter[open]').forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
   });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('details.menu-actions[open], details.ajouter[open]').forEach(function (d) { d.removeAttribute('open'); });
+  });
+
+  // Explorateur : envoi immédiat des fichiers choisis (photo ou import), avec progression
+  var progression = document.querySelector('.import-progression');
+  function envoyerFichiers(url, fichiersChoisis) {
+    if (!fichiersChoisis.length) return;
+    var fd = new FormData();
+    if (csrf) fd.append('_csrf', csrf);
+    Array.prototype.forEach.call(fichiersChoisis, function (f) { fd.append('fichiers', f); });
+    var ouvert = document.querySelector('details.ajouter[open]');
+    if (ouvert) ouvert.removeAttribute('open');
+    if (progression) { progression.hidden = false; progression.querySelector('strong').textContent = 'Envoi de ' + fichiersChoisis.length + ' fichier' + (fichiersChoisis.length > 1 ? 's' : '') + '… 0 %'; }
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Accept', 'application/json');
+    if (csrf) xhr.setRequestHeader('X-CSRF', csrf);
+    xhr.upload.onprogress = function (ev) {
+      if (!ev.lengthComputable || !progression) return;
+      var p = Math.round(ev.loaded / ev.total * 100);
+      progression.querySelector('span').style.width = p + '%';
+      progression.querySelector('strong').textContent = p < 100 ? 'Envoi… ' + p + ' %' : 'Enregistrement…';
+    };
+    xhr.onload = function () {
+      var rep = null;
+      try { rep = JSON.parse(xhr.responseText); } catch (err) { /* page d'erreur */ }
+      if (xhr.status < 400 && rep && rep.url) { window.location.href = rep.url; return; }
+      document.open(); document.write(xhr.responseText); document.close();
+    };
+    xhr.onerror = function () { if (progression) progression.hidden = true; alert('Connexion perdue pendant l’envoi. Vérifiez votre réseau et réessayez.'); };
+    xhr.send(fd);
+  }
+  document.querySelectorAll('[data-import-auto]').forEach(function (input) {
+    input.addEventListener('change', function () { envoyerFichiers(input.form.action, input.files); input.value = ''; });
+  });
+  var zone = document.querySelector('[data-envoi-glisser]');
+  if (zone && zone.getAttribute('data-envoi-glisser')) {
+    var cible = '/explorateur/' + zone.getAttribute('data-envoi-glisser') + '/importer';
+    ['dragenter', 'dragover'].forEach(function (t) { document.addEventListener(t, function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) { e.preventDefault(); zone.classList.add('survol'); } }); });
+    document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) zone.classList.remove('survol'); });
+    document.addEventListener('drop', function (e) {
+      if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+      e.preventDefault(); zone.classList.remove('survol');
+      envoyerFichiers(cible, e.dataTransfer.files);
+    });
+  }
 
   // Aperçu des photos de ticket choisies
   document.querySelectorAll('[data-apercu-photos]').forEach(function (input) {

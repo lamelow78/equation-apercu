@@ -1,10 +1,11 @@
 /* EQUATION B&C — accueil : le défilement fait avancer la rénovation.
    Images tirées d'une vidéo Higgsfield : g = écran large (pièce entière),
    m = écran vertical (découpe 774 × 1248 qui suit la caméra).
-   Si le visiteur a demandé moins d'animations, seule la photo du chantier s'affiche. */
+   Si le visiteur a demandé moins d'animations, le film passe d'une étape à l'autre en images fixes. */
 (() => {
   const film = document.querySelector('[data-film]');
-  if (!film || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!film) return;
+  const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const NB = 160, FIN = 0.95;                 // le film occupe 95 % du parcours, puis vient la vraie photo
   const ETAPES = [0, 0.25, 0.312, 0.46, 0.6, 0.78, 1]; // où en est le film à chaque texte
@@ -44,8 +45,10 @@
     const suite = () => {
       if (n >= ordre.length || s !== serie) return;
       const i = ordre[n++], im = new Image();
+      const recue = new Promise((ok, non) => { im.onload = ok; im.onerror = non; });
       im.src = `assets/film/${v ? 'm' : 'g'}${String(i).padStart(3, '0')}.webp`;
-      im.decode().then(() => { tas[i] = im; dessinee = ''; relancer(); }).catch(() => {}).finally(suite);
+      // Téléphone : pas de décodage forcé, 160 images d'un coup saturent la mémoire
+      (v || !im.decode ? recue : im.decode().catch(() => recue)).then(() => { tas[i] = im; dessinee = ''; relancer(); }).catch(() => {}).finally(suite);
     };
     for (let k = 0; k < 6; k++) suite();
   }
@@ -76,6 +79,7 @@
   }
 
   function image() {
+    if (calme) cible = q = Math.round(cible);
     q += (cible - q) * 0.16;
     if (Math.abs(cible - q) < 0.0015) q = cible;
     const k = Math.min(ETAPES.length - 2, Math.floor(q)), t = q - k;
@@ -99,7 +103,8 @@
     relancer();
   }
 
-  film.style.height = `calc(100svh * ${(ETAPES.length - 1) * PAS + 1.35})`;
+  const ecran = window.CSS && CSS.supports('height', '100svh') ? '100svh' : '100vh';
+  film.style.height = `calc(${ecran} * ${(ETAPES.length - 1) * PAS + 1.35})`;
   addEventListener('scroll', relancer, { passive: true });
   addEventListener('resize', cadrer);
   photo.addEventListener('load', () => { dessinee = ''; relancer(); });
